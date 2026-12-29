@@ -116,10 +116,13 @@ jobs:
             # N'installe que ce qui manque. Si la plateforme du catalogue RN
             # n'est ni présente ni publiée (constaté : catalogue 37, max publié
             # 36), on plafonne au max publié et on le reporte dans
-            # gradle.properties. printf avec \n initial : le fichier généré peut
-            # ne pas finir par un newline, ce qui collerait la ligne ajoutée à
-            # la précédente et corromprait une propriété (JSON.parse en échec
-            # dans expo-modules-autolinking).
+            # gradle.properties SOUS LE NOM "android.compileSdkVersion" :
+            # c'est le nom lu par expo-autolinking-settings-plugin pour
+            # surcharger le catalogue expoLibs (sans le préfixe "android.",
+            # la propriété projet court-circuite extra.setIfNotExist du
+            # plugin racine et rootProject.ext.compileSdkVersion reste null).
+            # printf avec \n initial : le fichier généré ne finit pas par un
+            # newline, ce qui collerait la ligne ajoutée à la précédente.
             PKGS="platform-tools"
             if [ ! -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK" ]; then
               MAX_PLATFORM=$(curl -s https://dl.google.com/android/repository/repository2-3.xml \
@@ -127,7 +130,7 @@ jobs:
               echo "Plateforme android-$COMPILE_SDK absente (max publié : android-$MAX_PLATFORM)"
               if [ -n "$MAX_PLATFORM" ] && [ "$COMPILE_SDK" -gt "$MAX_PLATFORM" ]; then
                 COMPILE_SDK=$MAX_PLATFORM
-                printf '\ncompileSdkVersion=%s\n' "$COMPILE_SDK" >> android/gradle.properties
+                printf '\nandroid.compileSdkVersion=%s\n' "$COMPILE_SDK" >> android/gradle.properties
                 echo "compileSdk plafonné à $COMPILE_SDK (reporté dans gradle.properties)"
               fi
               PKGS="$PKGS platforms;android-$COMPILE_SDK"
