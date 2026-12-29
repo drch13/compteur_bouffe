@@ -157,13 +157,41 @@ automatiquement lors des mises à jour de React Native) →
 `./gradlew assembleRelease` → **release GitHub avec l'APK attaché**.
 Le dépôt étant public, les minutes Actions sont gratuites.
 
+### Piège SDK Android : plateformes API 37+ publiées en versions mineures
+
+Depuis l'API 37, Google ne publie plus le paquet `platforms;android-37` mais des
+**versions mineures** : `platforms;android-37.0`, `android-37.1`, `android-37.2`
+(visibles dans [repository2-3.xml](https://dl.google.com/android/repository/repository2-3.xml)).
+Or AGP < 9.3 (le projet utilise 9.2.1, épinglé par React Native 0.88) cherche
+toujours le répertoire `platforms/android-37`. Contournement appliqué dans le
+workflow (step « Installer les composants du SDK Android requis », référence :
+[actions/runner-images#13859](https://github.com/actions/runner-images/issues/13859)) :
+
+1. installer `platforms;android-37.0` via `sdkmanager` — ou simplement détecter
+   sa présence, les runners GitHub le préinstallent sous ce nom ;
+2. créer le symlink `platforms/android-37` → `platforms/android-37.0`.
+
+**Ne pas plafonner le compileSdk à 36** pour contourner le problème : les AAR des
+modules Expo SDK 58 déclarent `minCompileSdk=37` (métadonnées AAR) et AGP refuse
+de les lier à un projet compilé contre android-36. Les versions (compileSdk,
+build-tools, NDK) sont lues dans
+`node_modules/react-native/gradle/libs.versions.toml`, donc suivies
+automatiquement lors des montées de version de React Native. Si AGP passe un jour
+à ≥ 9.3, le symlink pourra être retiré (inoffensif en attendant).
+
+Piège shell rencontré au passage : sous `set -o pipefail`, un
+`echo "$XML" | grep -q …` échoue par SIGPIPE dès que `grep -q` trouve une
+correspondance précoce — d'où un `grep` sur fichier (`curl -o` puis `grep`)
+dans le workflow.
+
 Particularités à connaître :
 
-- **Push via le connecteur GitHub MCP = texte uniquement.** Les PNG (icônes) et
-  les PDF de `docs/` ne sont pas sur le dépôt distant. Le workflow génère des
-  **icônes placeholder** (`scripts/generate-placeholder-icons.js`) quand les
-  fichiers manquent ; en local, les vraies icônes sont utilisées. Les PDF ont
-  leurs équivalents `.md` dans `docs/`.
+- **Push via le connecteur GitHub MCP = texte uniquement.** Les 6 PNG d'`assets/`
+  ont été ajoutés au dépôt distant manuellement via l'interface web GitHub ;
+  toute future mise à jour binaire (icônes, PDF de `docs/`) devra repasser par
+  là. Le workflow génère des **icônes placeholder**
+  (`scripts/generate-placeholder-icons.js`) uniquement si les fichiers manquent.
+  Les PDF de `docs/` ne sont pas sur le distant ; leurs équivalents `.md` y sont.
 - **L'APK est signé avec le keystore de debug** (comportement par défaut du
   template Expo) : installable directement sur votre Samsung (autoriser les
   sources inconnues), mais **pas publiable sur le Play Store** — il faudra un
