@@ -1,0 +1,92 @@
+name: Build APK
+
+# Déclenché à chaque tag semver poussé (ex. v1.2.3), ou manuellement depuis
+# l'onglet Actions de GitHub (workflow_dispatch).
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build APK Android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Android SDK (cmdline-tools)
+        uses: android-actions/setup-android@v3
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifications (tests unitaires + typecheck)
+        run: |
+          npm test
+          npm run typecheck
+
+      # Le tag porte la version : scripts/sync-version.js reporte le semver
+      # dans app.json (version + versionCode), qu'expo prebuild transforme en
+      # versionName / versionCode de l'APK.
+      - name: Synchroniser la version depuis le tag
+        if: github.ref_type == 'tag'
+        run: node scripts/sync-version.js
+
+      # Le push via le connecteur GitHub MCP ne transporte que du texte : les
+      # PNG ne sont pas sur le dépôt distant. Ce script crée des placeholders
+      # uniquement si les fichiers sont absents (en local, il ne fait rien).
+      - name: Icônes placeholder si absentes
+        run: node scripts/generate-placeholder-icons.js
+
+      - name: Générer le projet Android (prebuild)
+        run: npx expo prebuild -p android --no-install
+
+      # Les versions du SDK sont lues dans le catalogue de versions de
+      # React Native (épinglé par package-lock.json) : elles suivent
+      # automatiquement les mises à jour de RN/Expo.
+      - name: Installer les composants du SDK Android requis
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          TOML=node_modules/react-native/gradle/libs.versions.toml
+          COMPILE_SDK=$(grep -oP '^compileSdk = "\K[0-9]+' "$TOML" || echo 37)
+          BUILD_TOOLS=$(grep -oP '^buildTools = "\K[0-9.]+' "$TOML" || echo 37.0.0)
+          NDK=$(grep -oP '^ndkVersion = "\K[0-9.]+' "$TOML" || echo 27.1.12297006)
+          echo "compileSdk=$COMPILE_SDK buildTools=$BUILD_TOOLS ndk=$NDK"
+          sdkmanager "platform-tools" "platforms;android-$COMPILE_SDK" "build-tools;$BUILD_TOOLS" "ndk;$NDK"
+
+      # Le template Expo signe les builds release avec le keystore de debug :
+      # l'APK produit est installable directement sur un téléphone (sideload),
+      # mais ne suffit pas pour une publication Play Store.
+      - name: Build APK (assembleRelease)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Publier la release GitHub avec l'APK
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          echo "APK produit : $APK"
+          gh release create "$GITHUB_REF_NAME" "$APK" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
