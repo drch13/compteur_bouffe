@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   build:
@@ -34,7 +35,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -47,21 +48,23 @@ jobs:
       # Google, et l'étape est un no-op si sdkmanager est déjà présent.
       - name: Installer cmdline-tools Android (si absent)
         run: |
-          set -ex
-          export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
-          if ! command -v sdkmanager >/dev/null 2>&1; then
-            # grep -oE (pas -oP, qui échoue selon la locale du runner)
-            ZIP=$(curl -s https://dl.google.com/android/repository/repository2-3.xml \
-              | grep -oE 'commandlinetools-linux-[0-9]+_latest\.zip' | sort -uV | tail -1)
-            if [ -z "$ZIP" ]; then echo "ERREUR: aucun zip cmdline-tools résolu"; exit 1; fi
-            echo "Téléchargement de $ZIP"
-            mkdir -p "$ANDROID_HOME/cmdline-tools"
-            cd "$ANDROID_HOME/cmdline-tools"
-            curl -sSL -o tools.zip "https://dl.google.com/android/repository/$ZIP"
-            unzip -q tools.zip && mv cmdline-tools latest && rm tools.zip
-            echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          fi
-          sdkmanager --version
+          set -ex -o pipefail
+          {
+            export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+            if ! command -v sdkmanager >/dev/null 2>&1; then
+              # grep -oE (pas -oP, qui échoue selon la locale du runner)
+              ZIP=$(curl -s https://dl.google.com/android/repository/repository2-3.xml \
+                | grep -oE 'commandlinetools-linux-[0-9]+_latest\.zip' | sort -uV | tail -1)
+              if [ -z "$ZIP" ]; then echo "ERREUR: aucun zip cmdline-tools résolu"; exit 1; fi
+              echo "Téléchargement de $ZIP"
+              mkdir -p "$ANDROID_HOME/cmdline-tools"
+              cd "$ANDROID_HOME/cmdline-tools"
+              curl -sSL -o tools.zip "https://dl.google.com/android/repository/$ZIP"
+              unzip -q tools.zip && mv cmdline-tools latest && rm tools.zip
+              echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+            fi
+            sdkmanager --version
+          } 2>&1 | tee /tmp/cmdline.log
 
       - name: Installer les dépendances
         run: npm ci
@@ -124,3 +127,18 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$APK" \
             --title "$GITHUB_REF_NAME" \
             --generate-notes
+
+      # En cas d'échec, publie un issue avec les diagnostics (lisible anonymement
+      # sur un dépôt public) pour permettre le débogage à distance.
+      - name: Diagnostic automatique en cas d'échec
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "### java"; java -version 2>&1 || true
+            echo "### sdkmanager"; sdkmanager --version 2>&1 || true
+            echo "### ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" 2>&1 || true
+            echo "### log cmdline-tools"; cat /tmp/cmdline.log 2>&1 || true
+          } > /tmp/diag.txt
+          gh issue create --title "Diagnostic CI $(date -u +%Y-%m-%dT%H:%M:%SZ)" --body-file /tmp/diag.txt || true
