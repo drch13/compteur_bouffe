@@ -61,6 +61,7 @@ scripts/
   build_foods.py                Régénère src/data/foods.json depuis les sources
   sync-version.js               Tag semver → version de app.json (utilisé par la CI)
   generate-placeholder-icons.js Icônes placeholder pour la CI (push connecteur = texte seul)
+  prepare-ci-transport.js       Régénère les .gz.b64 (transport compressé des gros fichiers)
 .github/
   workflows/build-apk.yml       Build APK sur tag semver (runners GitHub, sans EAS)
 docs/                      Documents de référence (formules et recommandations)
