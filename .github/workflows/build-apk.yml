@@ -101,18 +101,33 @@ jobs:
       # automatiquement les mises à jour de RN/Expo.
       - name: Installer les composants du SDK Android requis
         run: |
-          set -e
-          yes | sdkmanager --licenses > /dev/null
-          TOML=node_modules/react-native/gradle/libs.versions.toml
-          # Extraction par sed (indépendant de la locale, contrairement à grep -P)
-          COMPILE_SDK=$(sed -n 's/^compileSdk = "\([0-9]*\)".*/\1/p' "$TOML")
-          BUILD_TOOLS=$(sed -n 's/^buildTools = "\([0-9.]*\)".*/\1/p' "$TOML")
-          NDK=$(sed -n 's/^ndkVersion = "\([0-9.]*\)".*/\1/p' "$TOML")
-          COMPILE_SDK=${COMPILE_SDK:-37}
-          BUILD_TOOLS=${BUILD_TOOLS:-37.0.0}
-          NDK=${NDK:-27.1.12297006}
-          echo "compileSdk=$COMPILE_SDK buildTools=$BUILD_TOOLS ndk=$NDK"
-          sdkmanager "platform-tools" "platforms;android-$COMPILE_SDK" "build-tools;$BUILD_TOOLS" "ndk;$NDK"
+          set -e -o pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          {
+            TOML=node_modules/react-native/gradle/libs.versions.toml
+            # Extraction par sed (indépendant de la locale, contrairement à grep -P)
+            COMPILE_SDK=$(sed -n 's/^compileSdk = "\([0-9]*\)".*/\1/p' "$TOML")
+            BUILD_TOOLS=$(sed -n 's/^buildTools = "\([0-9.]*\)".*/\1/p' "$TOML")
+            NDK=$(sed -n 's/^ndkVersion = "\([0-9.]*\)".*/\1/p' "$TOML")
+            COMPILE_SDK=${COMPILE_SDK:-37}
+            BUILD_TOOLS=${BUILD_TOOLS:-37.0.0}
+            NDK=${NDK:-27.1.12297006}
+            # Le catalogue RN peut épingler un compileSdk plus récent que les
+            # plateformes réellement publiées (constaté : catalogue 37, max
+            # disponible 36). On plafonne au plus haut disponible et on le
+            # reporte dans gradle.properties, lu par le plugin expo-root-project
+            # (extra.setIfNotExist) et react-native-gradle-plugin.
+            MAX_PLATFORM=$(curl -s https://dl.google.com/android/repository/repository2-3.xml \
+              | grep -oE 'path="platforms;android-[0-9]+"' | grep -oE '[0-9]+' | sort -n | tail -1)
+            echo "Plateforme max disponible : android-$MAX_PLATFORM (catalogue RN : $COMPILE_SDK)"
+            if [ -n "$MAX_PLATFORM" ] && [ "$COMPILE_SDK" -gt "$MAX_PLATFORM" ]; then
+              echo "compileSdk plafonné à $MAX_PLATFORM"
+              COMPILE_SDK=$MAX_PLATFORM
+              echo "compileSdkVersion=$COMPILE_SDK" >> android/gradle.properties
+            fi
+            echo "compileSdk=$COMPILE_SDK buildTools=$BUILD_TOOLS ndk=$NDK"
+            sdkmanager "platform-tools" "platforms;android-$COMPILE_SDK" "build-tools;$BUILD_TOOLS" "ndk;$NDK"
+          } 2>&1 | tee /tmp/sdk.log
 
       # Le template Expo signe les builds release avec le keystore de debug :
       # l'APK produit est installable directement sur un téléphone (sideload),
@@ -146,6 +161,7 @@ jobs:
             echo "### sdkmanager"; sdkmanager --version 2>&1 || true
             echo "### ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" 2>&1 || true
             echo "### log cmdline-tools"; cat /tmp/cmdline.log 2>&1 || true
+            echo "### log installation SDK"; cat /tmp/sdk.log 2>&1 || true
             echo "### dernier log npm"; tail -40 "$(ls -t /home/runner/.npm/_logs/*-debug-0.log 2>/dev/null | head -1)" 2>&1 || true
           } > /tmp/diag.txt
           gh issue create --title "Diagnostic CI $(date -u +%Y-%m-%dT%H:%M:%SZ)" --body-file /tmp/diag.txt || true
