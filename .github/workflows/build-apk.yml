@@ -113,35 +113,43 @@ jobs:
             COMPILE_SDK=${COMPILE_SDK:-37}
             BUILD_TOOLS=${BUILD_TOOLS:-37.0.0}
             NDK=${NDK:-27.1.12297006}
-            # N'installe que ce qui manque. Si la plateforme du catalogue RN
-            # n'est ni présente ni publiée (constaté : catalogue 37, max publié
-            # 36), on plafonne au max publié et on le reporte dans
-            # gradle.properties SOUS LE NOM "android.compileSdkVersion" :
-            # c'est le nom lu par expo-autolinking-settings-plugin pour
-            # surcharger le catalogue expoLibs (sans le préfixe "android.",
-            # la propriété projet court-circuite extra.setIfNotExist du
-            # plugin racine et rootProject.ext.compileSdkVersion reste null).
-            # printf avec \n initial : le fichier généré ne finit pas par un
-            # newline, ce qui collerait la ligne ajoutée à la précédente.
+            # Depuis l'API 37, Google ne publie plus « platforms;android-37 »
+            # mais des versions mineures (android-37.0, .1, .2), et AGP < 9.3
+            # cherche encore le répertoire platforms/android-37. Contournement
+            # confirmé (actions/runner-images#13859) : installer le paquet .0
+            # puis symlinker android-37 -> android-37.0. On ne plafonne PLUS
+            # le compileSdk : les AAR Expo SDK 58 exigent compileSdk >= 37
+            # (métadonnées minCompileSdk), un cap à 36 fait échouer le build.
+            # XML du depot sauvegarde dans un fichier : un pipe "echo | grep -q"
+            # sous pipefail echoue par SIGPIPE des que grep -q matche tot.
+            curl -s -o /tmp/sdk-repo.xml https://dl.google.com/android/repository/repository2-3.xml
             PKGS="platform-tools"
-            if [ ! -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK" ]; then
-              MAX_PLATFORM=$(curl -s https://dl.google.com/android/repository/repository2-3.xml \
-                | grep -oE 'path="platforms;android-[0-9]+"' | grep -oE '[0-9]+' | sort -n | tail -1)
-              echo "Plateforme android-$COMPILE_SDK absente (max publié : android-$MAX_PLATFORM)"
-              if [ -n "$MAX_PLATFORM" ] && [ "$COMPILE_SDK" -gt "$MAX_PLATFORM" ]; then
-                COMPILE_SDK=$MAX_PLATFORM
-                printf '\nandroid.compileSdkVersion=%s\n' "$COMPILE_SDK" >> android/gradle.properties
-                echo "compileSdk plafonné à $COMPILE_SDK (reporté dans gradle.properties)"
-              fi
+            if [ -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK" ]; then
+              echo "Plateforme android-$COMPILE_SDK déjà présente"
+            elif [ -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK.0" ]; then
+              echo "Plateforme android-$COMPILE_SDK.0 déjà présente"
+            elif grep -q "path=\"platforms;android-$COMPILE_SDK\"" /tmp/sdk-repo.xml; then
               PKGS="$PKGS platforms;android-$COMPILE_SDK"
+              echo "Installation de platforms;android-$COMPILE_SDK"
+            elif grep -q "path=\"platforms;android-$COMPILE_SDK.0\"" /tmp/sdk-repo.xml; then
+              PKGS="$PKGS platforms;android-$COMPILE_SDK.0"
+              echo "Installation de platforms;android-$COMPILE_SDK.0"
             else
-              echo "Plateforme android-$COMPILE_SDK déjà présente sur le runner"
+              echo "ERREUR : aucune plateforme publiée pour l'API $COMPILE_SDK"
+              exit 1
             fi
             [ -d "$ANDROID_HOME/build-tools/$BUILD_TOOLS" ] || PKGS="$PKGS build-tools;$BUILD_TOOLS"
             [ -d "$ANDROID_HOME/ndk/$NDK" ] || PKGS="$PKGS ndk;$NDK"
             echo "compileSdk=$COMPILE_SDK buildTools=$BUILD_TOOLS ndk=$NDK"
             echo "Paquets à installer :$PKGS"
             sdkmanager $PKGS
+            # Symlink nom simple -> version mineure .0 si le répertoire simple
+            # n'existe pas (AGP < 9.3 le cherche sous ce nom).
+            if [ ! -e "$ANDROID_HOME/platforms/android-$COMPILE_SDK" ] && [ -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK.0" ]; then
+              ln -s "$ANDROID_HOME/platforms/android-$COMPILE_SDK.0" "$ANDROID_HOME/platforms/android-$COMPILE_SDK"
+              echo "Symlink créé : platforms/android-$COMPILE_SDK -> android-$COMPILE_SDK.0"
+            fi
+            ls "$ANDROID_HOME/platforms/"
           } 2>&1 | tee /tmp/sdk.log
 
       # Le template Expo signe les builds release avec le keystore de debug :
