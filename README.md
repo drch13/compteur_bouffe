@@ -153,7 +153,8 @@ Le workflow enchaîne : tests unitaires + typecheck → version extraite du tag
 (`scripts/sync-version.js` : `versionName` + `versionCode` dans l'APK) →
 `expo prebuild` → installation du SDK Android (versions lues dans
 `node_modules/react-native/gradle/libs.versions.toml`, donc suivies
-automatiquement lors des mises à jour de React Native) →
+automatiquement lors des mises à jour de React Native) → configuration de la
+signature release (keystore fixe via secrets GitHub Actions) →
 `./gradlew assembleRelease` → **release GitHub avec l'APK attaché**.
 Le dépôt étant public, les minutes Actions sont gratuites.
 
@@ -192,10 +193,15 @@ Particularités à connaître :
   là. Le workflow génère des **icônes placeholder**
   (`scripts/generate-placeholder-icons.js`) uniquement si les fichiers manquent.
   Les PDF de `docs/` ne sont pas sur le distant ; leurs équivalents `.md` y sont.
-- **L'APK est signé avec le keystore de debug** (comportement par défaut du
-  template Expo) : installable directement sur votre Samsung (autoriser les
-  sources inconnues), mais **pas publiable sur le Play Store** — il faudra un
-  keystore de release pour ça.
+- **Signature release par keystore fixe** (à partir de la 0.1.1) : le keystore
+  est stocké dans les **secrets GitHub Actions** (`KEYSTORE_B64` = keystore en
+  base64, `KEYSTORE_PASSWORD`), jamais dans le dépôt. Toutes les versions signées
+  avec cette clé s'installent **par-dessus** la précédente — les données locales
+  (profil, historique) sont conservées lors de la mise à jour. Sans les secrets,
+  un tag fait **échouer** le build plutôt que de publier un APK re-signé en debug.
+  **Sauvegardez le keystore et son mot de passe hors de GitHub** (copie locale :
+  `../compteur_bouffe-keystore/`, hors du dépôt) : les perdre rendrait impossibles
+  les mises à jour signées et bloquerait un jour une publication Play Store.
 - **iPhone** : inchangé — Apple n'autorise pas l'installation libre équivalent
   au `.apk` ; il faut un compte **Apple Developer** (99 $/an) pour TestFlight ou
   l'App Store. Sans ce compte, seule Expo Go fonctionne sur iPhone.

@@ -152,10 +152,61 @@ jobs:
             ls "$ANDROID_HOME/platforms/"
           } 2>&1 | tee /tmp/sdk.log
 
-      # Le template Expo signe les builds release avec le keystore de debug :
-      # l'APK produit est installable directement sur un téléphone (sideload),
-      # mais ne suffit pas pour une publication Play Store.
+      # Signature release avec un keystore FIXE, fourni par les secrets GitHub
+      # Actions (KEYSTORE_B64 = keystore en base64, KEYSTORE_PASSWORD) : la clé
+      # n'entre jamais dans le dépôt. Toutes les versions signées avec cette clé
+      # s'installent par-dessus la précédente (données locales conservées).
+      # Sans les secrets, un TAG fait échouer le build plutôt que de publier un
+      # APK re-signé en debug (signature différente à chaque build = mise à jour
+      # impossible sans désinstallation). En dispatch manuel, on garde le debug.
+      - name: Configurer la signature release (keystore fixe)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -e -o pipefail
+          if [ -z "$KEYSTORE_B64" ]; then
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "ERREUR : tag poussé sans les secrets KEYSTORE_B64 / KEYSTORE_PASSWORD."
+              echo "Ajoute-les dans Settings > Secrets and variables > Actions, puis relance."
+              exit 1
+            fi
+            echo "Secrets absents (dispatch manuel) : signature debug conservée."
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "ERREUR : KEYSTORE_B64 est défini mais KEYSTORE_PASSWORD manque."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
+          {
+            echo ""
+            echo "// Signature release avec le keystore fixe (secrets GitHub Actions)"
+            echo "android {"
+            echo "    signingConfigs {"
+            echo "        release {"
+            echo "            storeFile file(\"release.keystore\")"
+            echo "            storePassword System.getenv(\"KEYSTORE_PASSWORD\")"
+            echo "            keyAlias \"compteurbouffe\""
+            echo "            keyPassword System.getenv(\"KEYSTORE_PASSWORD\")"
+            echo "        }"
+            echo "    }"
+            echo "    buildTypes {"
+            echo "        release {"
+            echo "            signingConfig signingConfigs.release"
+            echo "        }"
+            echo "    }"
+            echo "}"
+          } >> android/app/build.gradle
+          echo "Signature release configurée (keystore fixe, alias compteurbouffe) :"
+          tail -18 android/app/build.gradle
+
+      # Sans le step ci-dessus, le template Expo signe les builds release avec
+      # le keystore de debug. KEYSTORE_PASSWORD doit être visible de Gradle
+      # (System.getenv) pendant la configuration du projet.
       - name: Build APK (assembleRelease)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
           cd android
