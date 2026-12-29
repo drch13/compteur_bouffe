@@ -5,7 +5,9 @@ name: Build APK
 on:
   push:
     tags:
-      - 'v*.*.*'
+      # Accepte « v1.2.3 » comme « 1.2.3 » ; sync-version.js valide le semver
+      # strictement et fait échouer le build si le tag n'est pas une version.
+      - '*.*.*'
   workflow_dispatch:
 
 permissions:

@@ -140,12 +140,13 @@ npx expo start    # puis scanner le QR code avec Expo Go (Android) ou l'appareil
 
 Le workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)
 build l'APK **sur les runners GitHub** — aucun compte Expo, aucun secret à
-configurer. Il se déclenche à chaque **tag semver** poussé :
+configurer. Il se déclenche à chaque **tag semver** poussé (avec ou sans
+préfixe `v`) :
 
 ```sh
 git fetch origin               # le dépôt est public : fetch anonyme
-git tag v1.1.0 origin/main     # le tag pointe sur le commit distant à jour
-git push origin v1.1.0         # déclenche le workflow (connexion GitHub demandée une fois)
+git tag 0.1.0 origin/main      # le tag pointe sur le commit distant à jour
+git push origin 0.1.0          # déclenche le workflow (connexion GitHub demandée une fois)
 ```
 
 Le workflow enchaîne : tests unitaires + typecheck → version extraite du tag
