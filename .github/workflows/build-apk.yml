@@ -104,6 +104,7 @@ jobs:
           set -e -o pipefail
           yes | sdkmanager --licenses > /dev/null || true
           {
+            export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
             TOML=node_modules/react-native/gradle/libs.versions.toml
             # Extraction par sed (indépendant de la locale, contrairement à grep -P)
             COMPILE_SDK=$(sed -n 's/^compileSdk = "\([0-9]*\)".*/\1/p' "$TOML")
@@ -112,21 +113,32 @@ jobs:
             COMPILE_SDK=${COMPILE_SDK:-37}
             BUILD_TOOLS=${BUILD_TOOLS:-37.0.0}
             NDK=${NDK:-27.1.12297006}
-            # Le catalogue RN peut épingler un compileSdk plus récent que les
-            # plateformes réellement publiées (constaté : catalogue 37, max
-            # disponible 36). On plafonne au plus haut disponible et on le
-            # reporte dans gradle.properties, lu par le plugin expo-root-project
-            # (extra.setIfNotExist) et react-native-gradle-plugin.
-            MAX_PLATFORM=$(curl -s https://dl.google.com/android/repository/repository2-3.xml \
-              | grep -oE 'path="platforms;android-[0-9]+"' | grep -oE '[0-9]+' | sort -n | tail -1)
-            echo "Plateforme max disponible : android-$MAX_PLATFORM (catalogue RN : $COMPILE_SDK)"
-            if [ -n "$MAX_PLATFORM" ] && [ "$COMPILE_SDK" -gt "$MAX_PLATFORM" ]; then
-              echo "compileSdk plafonné à $MAX_PLATFORM"
-              COMPILE_SDK=$MAX_PLATFORM
-              echo "compileSdkVersion=$COMPILE_SDK" >> android/gradle.properties
+            # N'installe que ce qui manque. Si la plateforme du catalogue RN
+            # n'est ni présente ni publiée (constaté : catalogue 37, max publié
+            # 36), on plafonne au max publié et on le reporte dans
+            # gradle.properties. printf avec \n initial : le fichier généré peut
+            # ne pas finir par un newline, ce qui collerait la ligne ajoutée à
+            # la précédente et corromprait une propriété (JSON.parse en échec
+            # dans expo-modules-autolinking).
+            PKGS="platform-tools"
+            if [ ! -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK" ]; then
+              MAX_PLATFORM=$(curl -s https://dl.google.com/android/repository/repository2-3.xml \
+                | grep -oE 'path="platforms;android-[0-9]+"' | grep -oE '[0-9]+' | sort -n | tail -1)
+              echo "Plateforme android-$COMPILE_SDK absente (max publié : android-$MAX_PLATFORM)"
+              if [ -n "$MAX_PLATFORM" ] && [ "$COMPILE_SDK" -gt "$MAX_PLATFORM" ]; then
+                COMPILE_SDK=$MAX_PLATFORM
+                printf '\ncompileSdkVersion=%s\n' "$COMPILE_SDK" >> android/gradle.properties
+                echo "compileSdk plafonné à $COMPILE_SDK (reporté dans gradle.properties)"
+              fi
+              PKGS="$PKGS platforms;android-$COMPILE_SDK"
+            else
+              echo "Plateforme android-$COMPILE_SDK déjà présente sur le runner"
             fi
+            [ -d "$ANDROID_HOME/build-tools/$BUILD_TOOLS" ] || PKGS="$PKGS build-tools;$BUILD_TOOLS"
+            [ -d "$ANDROID_HOME/ndk/$NDK" ] || PKGS="$PKGS ndk;$NDK"
             echo "compileSdk=$COMPILE_SDK buildTools=$BUILD_TOOLS ndk=$NDK"
-            sdkmanager "platform-tools" "platforms;android-$COMPILE_SDK" "build-tools;$BUILD_TOOLS" "ndk;$NDK"
+            echo "Paquets à installer :$PKGS"
+            sdkmanager $PKGS
           } 2>&1 | tee /tmp/sdk.log
 
       # Le template Expo signe les builds release avec le keystore de debug :
