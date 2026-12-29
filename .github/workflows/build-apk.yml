@@ -63,6 +63,9 @@ jobs:
               unzip -q tools.zip && mv cmdline-tools latest && rm tools.zip
               echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
             fi
+            # $GITHUB_PATH ne s'applique qu'aux steps suivantes : on exporte le
+            # PATH aussi pour ce step-ci (sinon « sdkmanager: command not found »).
+            export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
             sdkmanager --version
           } 2>&1 | tee /tmp/cmdline.log
 
