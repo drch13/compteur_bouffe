@@ -69,8 +69,11 @@ jobs:
             sdkmanager --version
           } 2>&1 | tee /tmp/cmdline.log
 
+      # --legacy-peer-deps : l'arbre expo-router/@radix-ui présente des conflits
+      # de peer dependencies que « npm ci » strict refuse (vérifié en local) ;
+      # l'installation locale a été faite avec ce même flag.
       - name: Installer les dépendances
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Vérifications (tests unitaires + typecheck)
         run: |
@@ -143,5 +146,6 @@ jobs:
             echo "### sdkmanager"; sdkmanager --version 2>&1 || true
             echo "### ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" 2>&1 || true
             echo "### log cmdline-tools"; cat /tmp/cmdline.log 2>&1 || true
+            echo "### dernier log npm"; tail -40 "$(ls -t /home/runner/.npm/_logs/*-debug-0.log 2>/dev/null | head -1)" 2>&1 || true
           } > /tmp/diag.txt
           gh issue create --title "Diagnostic CI $(date -u +%Y-%m-%dT%H:%M:%SZ)" --body-file /tmp/diag.txt || true
