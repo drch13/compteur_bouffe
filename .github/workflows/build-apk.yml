@@ -19,6 +19,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # Les deux gros fichiers texte sont transportés compressés (gzip+base64,
+      # voir scripts/prepare-ci-transport.js) car le push via le connecteur
+      # GitHub MCP est limité en taille. On les restaure ici.
+      - name: Restaurer les gros fichiers (transport compressé)
+        run: |
+          base64 -d src/data/foods.json.gz.b64 | gunzip > src/data/foods.json
+          base64 -d package-lock.json.gz.b64 | gunzip > package-lock.json
+          wc -c src/data/foods.json package-lock.json
+
       - name: Setup JDK
         uses: actions/setup-java@v4
         with:
