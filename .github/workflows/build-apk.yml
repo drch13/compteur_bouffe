@@ -134,9 +134,10 @@ jobs:
       # mais ne suffit pas pour une publication Play Store.
       - name: Build APK (assembleRelease)
         run: |
+          set -o pipefail
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon 2>&1 | tee /tmp/gradle.log
 
       - name: Publier la release GitHub avec l'APK
         if: github.ref_type == 'tag'
@@ -162,6 +163,8 @@ jobs:
             echo "### ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" 2>&1 || true
             echo "### log cmdline-tools"; cat /tmp/cmdline.log 2>&1 || true
             echo "### log installation SDK"; cat /tmp/sdk.log 2>&1 || true
+            echo "### log gradle (fin)"; tail -100 /tmp/gradle.log 2>&1 || true
+            echo "### gradle.properties (fin)"; tail -5 android/gradle.properties 2>&1 || true
             echo "### dernier log npm"; tail -40 "$(ls -t /home/runner/.npm/_logs/*-debug-0.log 2>/dev/null | head -1)" 2>&1 || true
           } > /tmp/diag.txt
           gh issue create --title "Diagnostic CI $(date -u +%Y-%m-%dT%H:%M:%SZ)" --body-file /tmp/diag.txt || true
